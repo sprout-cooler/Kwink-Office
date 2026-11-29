@@ -250,5 +250,14 @@
     "fpk": "omnioffice_1.0.45_all_20261117.fpk",
     "commit": "7a7bfb7",
     "note": "统一图标为渐变O（桌面与软件内同源）+ 显示名改为 KwinkOffice"
+  },
+  {
+    "ts": "2026-11-29T18:44:29.272Z",
+    "appname": "omnioffice",
+    "version": "1.0.46",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.46_all_20261129.fpk",
+    "commit": "1d708a0",
+    "note": "跨周编写周报不再被 OUT_OF_PERIOD 阻断导出，越界降级为非阻断提示"
   }
 ]

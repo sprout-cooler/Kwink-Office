@@ -668,6 +668,11 @@ def export_readiness(db: Session, identity: Identity, report: Report) -> dict[st
     时间类阻断**只对「时间必填」分区生效**（见 constants.time_required）：
     线上售后是会话量汇总、下周计划尚未发生，两者截图上本就没有逐条时刻，
     强行要求填写等于逼用户编造数据。
+
+    ⚠️ 越界任务（out_of_period）**不阻断**（v1.0.46）：周期自动取当前自然周，
+    用户无法选目标周，第二周补写第一周周报时上一周任务必然越界；归属应由
+    任务自身日期决定，降级为非阻断提示（校对页仍高亮）。
+
     无时间的任务分两类去向：
       - 必填分区 → 阻断（必须补时间，否则进不了星期块明细）；
       - 非必填分区 → 不阻断，但如实告知「将只计入汇总数量、不进星期块明细」，
@@ -704,13 +709,11 @@ def export_readiness(db: Session, identity: Identity, report: Report) -> dict[st
             "count": len(blocked),
             "hint": "置信度低于 80% 的任务需人工核对并点「已确认」后才能导出",
         })
-    if out_of_period:
-        reasons.append({
-            "code": "OUT_OF_PERIOD",
-            "label": "越界任务待确认",
-            "count": len(out_of_period),
-            "hint": "任务时间落在本周报周期之外，请确认归属周次后再导出",
-        })
+    # 越界任务**不再阻断导出**（v1.0.46）：
+    # 周报周期由 current_period_start() 自动取当前自然周，用户没有"选目标周"入口，
+    # 因此「第二周编写实际属于第一周的周报」必然把上一周任务判成越界。
+    # 归属应由任务自身日期决定，不应因编写时间晚一周而拦截导出。
+    # 这里降级为非阻断提示：校对页仍高亮越界行供人工核对，但导出照常进行。
     if no_title:
         reasons.append({
             "code": "EMPTY_TITLE",
@@ -720,6 +723,14 @@ def export_readiness(db: Session, identity: Identity, report: Report) -> dict[st
         })
 
     # ---- 非阻断提示（告知去向，但不拦住导出）----
+    if out_of_period:
+        notices.append({
+            "code": "OUT_OF_PERIOD",
+            "label": "跨周编写（任务日期在本批次周期外）",
+            "count": len(out_of_period),
+            "hint": "这些任务的日期落在本批次周期之外（常见于第二周补写第一周周报）。"
+                    "已按任务实际日期导出，不阻断；如需调整归属请在「识别校对」中修改日期",
+        })
     no_time_optional = [t for t in optional if not (t["startAt"] or "").strip()]
     if no_time_optional:
         notices.append({
