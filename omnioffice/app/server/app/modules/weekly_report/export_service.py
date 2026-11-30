@@ -251,6 +251,70 @@ def report_display_name(username: str, period_start: str) -> str:
     return f"周报_{_safe_name(username)}_{start.isoformat()}_{end}"
 
 
+def _period_from_artifact_name(name: str) -> str:
+    """从产物文件名反解周期周一：周报_姓名_YYYY-MM-DD_YYYY-MM-DD → 前者。
+
+    解析失败返回空串（由调用方回落 report.period_start）。产物名由
+    report_display_name 生成，格式稳定；这里只认末尾两个 ISO 日期。
+    """
+    import re
+    from datetime import date as _date
+
+    m = re.search(r"_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$", name or "")
+    if not m:
+        return ""
+    try:
+        start = _date.fromisoformat(m.group(1))
+        end = _date.fromisoformat(m.group(2))
+    except ValueError:
+        return ""
+    # 校验起止确实是同一周（周一→周日），避免误把别的日期格式当周期
+    if (end - start).days != 6 or start.weekday() != 0:
+        return ""
+    return start.isoformat()
+
+
+def resolve_effective_period(
+    db: Session, identity: Identity, report: Report, items: Sequence[FillItem]
+) -> str:
+    """推断周报**实际归属周期**（周一日期 YYYY-MM-DD），用于导出命名与表格日期。
+
+    背景（v1.0.47 实报 bug）：report.period_start 由 get_or_create_current_report()
+    按"今天所在周"创建。用户在周一（如 11-30）打开软件补写上一周（11-23~11-29）
+    的内容时，批次是 11-30 的，但任务和截图都是上一周的 —— 导致导出文件名和
+    表格 C 列日期都错成 11-30~12-06（用户实测确认）。
+
+    口径（用户拍板 2026-11-30「导出时按任务日期自动校正」）：
+    - 扫描本批次**线下工作**任务（items 里的 start_at，即已进星期块明细的），
+      按 ISO 周取所属周周一；取出现次数最多的那一周（众数）。
+    - 平局取**最早**的周（保守：宁可归到内容实际所在周，不要归到今天）。
+    - 若没有任何可解析的任务日期（如整批只有线上售后汇总/下周计划）→
+      回落 report.period_start，保持原行为，绝不臆测。
+    - 只影响导出产物，**不改数据库 report.period_start、不改上传/识别流程**。
+    """
+    from collections import Counter
+    from datetime import date as _date
+
+    weeks: list[_date] = []
+    for it in items:
+        raw = (it.start_at or "").strip()
+        if not raw:
+            continue
+        try:
+            d = _date.fromisoformat(raw[:10])
+        except ValueError:
+            continue
+        weeks.append(d - timedelta(days=d.weekday()))  # 归一到周一
+
+    if not weeks:
+        return report.period_start
+
+    counts = Counter(weeks)
+    top = max(counts.values())
+    candidates = [w for w, n in counts.items() if n == top]
+    return min(candidates).isoformat()  # 平局取最早周
+
+
 # ---------------------------------------------------------------- 模板入库
 
 
@@ -898,7 +962,10 @@ def export_weekly_report(
 
     counts["online_service"] = sessions_text(db, report.id)
 
-    name = report_display_name(identity.username, report.period_start)
+    # 实际归属周期按任务日期推断（跨周补写场景：周一打开软件补写上一周内容时，
+    # report.period_start 是"今天所在周"，直接用会让文件名/表格日期错一周）。
+    effective_period = resolve_effective_period(db, identity, report, items)
+    name = report_display_name(identity.username, effective_period)
     out_dir = _ensure_dir(exports_root(identity.uid) / name, "导出产物")
 
     xlsx_path = out_dir / f"{name}.xlsx"
@@ -910,7 +977,7 @@ def export_weekly_report(
         fill_weekly_report(
             ws,
             items,
-            report.period_start,
+            effective_period,
             summary_counts=counts,
             # 不传 title_text：保留模板原标题「本周工作总结」，与模板逐字一致
             issue_text=manual.get("issues", ""),
@@ -1292,7 +1359,11 @@ def _artifact_dto(db: Session, a: ExportArtifact) -> dict:
         "templateVersion": tpl.version if tpl else None,
         "templateFilename": tpl.filename if tpl else "",
         "reportId": a.report_id,
-        "periodStart": report.period_start if report else "",
+        # 周期以**产物文件名**为准（导出时已按任务实际日期校正，见
+        # resolve_effective_period）；不能用 report.period_start —— 那是批次
+        # 创建当天所在周，跨周补写时会比实际内容晚一周，导致合并工作表命名错。
+        "periodStart": _period_from_artifact_name(a.name)
+                       or (report.period_start if report else ""),
         "createdAt": a.created_at.isoformat() if a.created_at else None,
         "updatedAt": a.updated_at.isoformat() if a.updated_at else None,
     }

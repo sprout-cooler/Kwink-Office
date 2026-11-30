@@ -259,5 +259,14 @@
     "fpk": "omnioffice_1.0.46_all_20261129.fpk",
     "commit": "1d708a0",
     "note": "跨周编写周报不再被 OUT_OF_PERIOD 阻断导出，越界降级为非阻断提示"
+  },
+  {
+    "ts": "2026-11-30T05:09:25.867Z",
+    "appname": "omnioffice",
+    "version": "1.0.47",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.47_all_20261130.fpk",
+    "commit": "0e0480b",
+    "note": "导出周期按任务实际日期校正：跨周补写不再把文件名和表格日期写成今天所在周"
   }
 ]
