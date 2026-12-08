@@ -268,5 +268,23 @@
     "fpk": "omnioffice_1.0.47_all_20261130.fpk",
     "commit": "0e0480b",
     "note": "导出周期按任务实际日期校正：跨周补写不再把文件名和表格日期写成今天所在周"
+  },
+  {
+    "ts": "2026-12-03T12:37:29.733Z",
+    "appname": "omnioffice",
+    "version": "1.0.48",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.48_all_20261203.fpk",
+    "commit": "8389886",
+    "note": "signed release"
+  },
+  {
+    "ts": "2026-12-07T08:37:28.359Z",
+    "appname": "omnioffice",
+    "version": "1.0.49",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.49_all_20261207.fpk",
+    "commit": "8389886",
+    "note": "新增仓库入口按钮：点击跳转 Gitee 主仓库，被拦截时弹窗供复制"
   }
 ]
