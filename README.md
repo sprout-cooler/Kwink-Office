@@ -248,6 +248,41 @@ Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
 
 > 注：飞牛应用中心上架是另一条链路（需人工提交审核），不由本流程覆盖。
 
+### 本地一键发布（不想配 CI 时用这个）
+
+```bash
+# 首次：把令牌存到用户级目录（一次性，配一次 6 个项目都能用）
+node scripts/release.mjs --set-token gitee <Gitee 令牌>
+node scripts/release.mjs --set-token gitcode <GitCode 令牌>
+node scripts/release.mjs --set-token github <GitHub 令牌>   # 可选
+
+# 之后每次发版，一条命令搞定
+node scripts/release.mjs --dry-run     # 先预演，看清楚要做什么
+node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
+```
+
+令牌存放位置：`~/.workbuddy/credentials/fpk-release/tokens.json`
+（**在用户目录，项目内不可能被 git 收进去**）。查看状态：`node scripts/release.mjs --show-tokens`
+
+常用开关：
+
+| 开关 | 作用 |
+|---|---|
+| `--dry-run` | 只预演，不做任何实际改动 |
+| `--no-commit` | 不自动提交（自己先提交好） |
+| `--no-push` | 不推 tag |
+| `--no-publish` | 只提交与推 tag，不发发行版 |
+| `--platform gitee` | 只发一个平台 |
+| `--tag v1.2.8` | 指定 tag（默认按 manifest 版本推算） |
+| `--yes` | 跳过交互确认 |
+
+**自动提交有安全护栏**：工作区里若存在「文件被删除」状态的项（别的流程留下的删除意图），
+**本次发布不会把它们一起提交** —— 提交即从 Git 历史移除，且未必有备份，这类操作必须由你单独拍板。
+
+**GitCode 注意**：git 用的个人访问令牌与 API 用的 AtomGit 用户访问令牌是**两种凭证**。
+git 层能用不代表 API 能用（API 会 401）。API 令牌请到
+<https://atomgit.com/setting/token-classic> 创建。
+
 ## 七、安装到飞牛 NAS
 
 1. 从 `releases/` 取对应版本的 `.fpk`
@@ -263,6 +298,8 @@ Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---
+| 未发布 | 2026-12-09 | 新增本地一键发三平台入口 `scripts/release.mjs`：一条命令完成提交 → 打 tag → 推 tag → 发三平台发行版；令牌存用户级目录（`~/.workbuddy/credentials/fpk-release/tokens.json`，项目内不可能被 git 收进去）；自动提交带安全护栏，工作区里「文件被删除」的项不会被顺手提交 |
+
 | 未发布 | 2026-12-09 | 发行版自动发布：新增 `scripts/publish-release.mjs` 与 `.github/workflows/publish-release.yml`，推 tag 后由 CI 把 fpk 与插件 zip 发到 GitHub / Gitee / GitCode 三平台「发行版」并挂附件（幂等，不覆盖同名附件） |
 
 | 未发布 | 2026-12-09 | 产物落点统一：最终打包产物（fpk / 插件分发 zip / 镜像归档）只落 `releases/`，其余目录不留最终包；构建脚本改为「移动归档 + 清理原处残骸」，落点校验覆盖 zip/tar |
@@ -301,7 +338,8 @@ Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
 以下均为**真机踩过的坑**，改代码前务必先看：
 
 | 坑 | 症状 | 铁律 |
-|---|---|---|
+|---|---|---
+
 | **数据挂错目录** | 升级后 DB 记录还在、文件全没了 → 接口 410 | 用户文件与数据库**必须同挂 `${TRIM_PKGVAR}`**，绝不挂安装目录 |
 | **SQLite 不强制外键** | 本地单测全绿、真机 PG 才报 `ForeignKeyViolation` → 500 | 测试环境约束行为必须与真机一致，`session.py` 已开 `PRAGMA foreign_keys=ON` |
 | **删主表漏解绑引用表** | 删模板必 500 | 参照 kwinkstock `tags.ts`：先清引用表再删主表，且解绑**要先 `commit()`** |
