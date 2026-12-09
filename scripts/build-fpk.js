@@ -111,6 +111,21 @@ function unpack(fpkPath) {
 }
 
 /** 从包目录的 manifest 里读 version（ini 风格，无扩展名） */
+
+/**
+ * 列出本仓库的真实远端名（用于打印提示）。
+ * 远端名各项目不统一（gitee/gitcode/github 或 origin/mirror/github），
+ * 写死提示里的名字迟早对不上 —— 直接从 git remote 读实际值。
+ */
+function listRemotes(root) {
+  try {
+    return execFileSync("git", ["remote"], { cwd: root, encoding: "utf8" })
+      .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 function readManifestVersion(packDir) {
   const mf = path.join(packDir, "manifest");
   if (!fs.existsSync(mf)) return null;
@@ -542,12 +557,17 @@ function build(packDir, opts) {
     console.log(`   git add releases/`);
     console.log(`   git commit -m "v${builtVersion}: <本次改动>"`);
     console.log(`   git tag -a v${builtVersion} -m "release v${builtVersion}"   # 版本号与 tag 强绑定，勿换号`);
-    console.log(`   git push origin main --tags && git push mirror main --tags`);
+    for (const r of listRemotes(ROOT)) {
+      console.log(`   git push ${r} main --tags`);
+    }
+    console.log(`   # tag 推到 GitHub 后，CI 会把本版产物发到三平台「发行版」（fpk + 插件 zip）`);
 
     // 7) --tag：构建成功后自动打注解 tag，发版 tag 与包内版本号永远一致
     if (opts.tag) {
       createAnnotatedTag(tag, path.basename(dst));
-      console.log(`   git push origin ${tag} && git push mirror ${tag}   # 推送 tag 到双远端`);
+      for (const r of listRemotes(ROOT)) {
+        console.log(`   git push ${r} ${tag}   # 推送 tag 到远端 ${r}`);
+      }
     }
   } else {
     console.error(`❌ 没找到构建产物 .fpk，请检查 fnpack build 是否成功`);

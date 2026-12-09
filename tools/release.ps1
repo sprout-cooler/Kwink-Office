@@ -46,3 +46,29 @@ foreach ($r in $remotes) {
     git -C $proj push $r main --tags
 }
 Write-Host "==> done ($tag)"
+
+# 5) Publish release to GitHub / Gitee / GitCode.
+#    The GitHub push above triggers .github/workflows/publish-release.yml,
+#    which creates the release on all three platforms. This local step is the
+#    fallback for when CI is unavailable -- it is idempotent (existing release
+#    is reused, same-named assets are skipped).
+#    Requires GITHUB_TOKEN / GITEE_TOKEN / GITCODE_TOKEN in the environment.
+$missing = @()
+foreach ($v in @("GITHUB_TOKEN", "GITEE_TOKEN", "GITCODE_TOKEN")) {
+  if (-not (Test-Path "Env:$v")) { $missing += $v }
+}
+if ($missing.Count -gt 0) {
+  Write-Host "==> skipped local release publish (missing env: $($missing -join ', '))"
+  Write-Host "    CI should handle it; or set the vars and re-run this script."
+} else {
+  Write-Host "==> publishing release to GitHub / Gitee / GitCode ..."
+  Push-Location $proj
+  try {
+    node scripts/publish-release.mjs --tag $tag
+    if ($LASTEXITCODE -ne 0) {
+      Write-Error "release publish failed (exit $LASTEXITCODE)"
+    }
+  } finally {
+    Pop-Location
+  }
+}
