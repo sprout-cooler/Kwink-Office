@@ -283,6 +283,24 @@ node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发�
 git 层能用不代表 API 能用（API 会 401）。API 令牌请到
 <https://atomgit.com/setting/token-classic> 创建。
 
+### 开发完成后：直接发三平台发行版
+
+**开发完成的标志不是「代码写完」，而是「用户能下载到这一版」。**
+
+```bash
+node scripts/release.mjs --dry-run     # 先预演，确认附件与平台映射
+node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
+```
+
+发版后会自动做发布后验证：匿名读回发行版元数据 → 匿名下载每个附件与仓库正本比对
+sha256 → 插件 zip 查结构完整性 → 重跑一次验幂等。
+
+**若某平台缺令牌，会明确告诉你「哪几个平台发了、哪几个没发」** —— 不会含糊地说成
+「已发布三平台」。Gitee 令牌已配置；GitHub 需 PAT，GitCode 需 AtomGit 用户访问令牌。
+
+> 踩坑与经验教训见项目群根目录的 `发行版发布-踩坑与经验.md`
+> （22 条真坑的症状→根因→修法→判据）。
+
 ## 七、安装到飞牛 NAS
 
 1. 从 `releases/` 取对应版本的 `.fpk`
@@ -298,6 +316,8 @@ git 层能用不代表 API 能用（API 会 401）。API 令牌请到
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---
+| 未发布 | 2026-12-09 | 发版流程收拢：新增铁律 0-H「开发完直接发三平台」——开发完成的标志是用户能下载到这一版，`node scripts/release.mjs` 一键走完提交 → 打 tag → 推 tag → 发发行版；发布后强制匿名读回 + 下载比对 sha256 + 重跑验幂等；另附《发行版发布-踩坑与经验》22 条真坑文档（项目群根目录） |
+
 | 未发布 | 2026-12-09 | 新增本地一键发三平台入口 `scripts/release.mjs`：一条命令完成提交 → 打 tag → 推 tag → 发三平台发行版；令牌存用户级目录（`~/.workbuddy/credentials/fpk-release/tokens.json`，项目内不可能被 git 收进去）；自动提交带安全护栏，工作区里「文件被删除」的项不会被顺手提交 |
 
 | 未发布 | 2026-12-09 | 发行版自动发布：新增 `scripts/publish-release.mjs` 与 `.github/workflows/publish-release.yml`，推 tag 后由 CI 把 fpk 与插件 zip 发到 GitHub / Gitee / GitCode 三平台「发行版」并挂附件（幂等，不覆盖同名附件） |
