@@ -38,6 +38,19 @@
  * 5. 版本号与 Git tag 强绑定：构建前若仓库已存在 tag v<新版本号>（说明该版本发过），
  *    直接报错退出；加 --tag 时构建成功后自动打注解 tag v<新版本号>。发版 tag 与
  *    包内版本号永远一致，杜绝「包是 1.2.0、tag 却是 v1.1.9」。
+ *
+ * ⚠️ 强制约定二：最终打包产物唯一落点 —— 只允许留在本项目的 releases/ 目录里
+ * ──────────────────────────────────────────────────────────────────────────
+ * 6. 「最终打包产物」= 能直接发给用户装的东西：.fpk 应用安装包、浏览器插件分发
+ *    zip、镜像归档 .oci.tar。这类文件一律只准落在 <项目根>/releases/ 下，
+ *    严禁留在项目根、包目录、dist/、build/、extension/dist/、plugins 各子目录的 dist/、
+ *    家目录 / 桌面 / 下载目录或任何全局临时目录。
+ * 7. 归档用「移动」而不是「复制」：搬进 releases/ 后包目录与项目根不再有同名
+ *    .fpk 残骸，避免两份真相源（同一个包在两处、版本对不上）。
+ * 8. 源码编译产物（前端 dist/ 这类构建输入）不属于本条 —— 它不是 fpk 产物。
+ *    判据一句话：「这个文件能不能直接发给用户装？」
+ * 9. 构建结束自动清理 fnpack 在项目根 / 包目录留下的中间物（app.tgz、未版本化的
+ *    {appname}.fpk、appdir/、output/），保证 releases/ 是唯一真相源。
  */
 
 const fs = require("fs");
@@ -285,14 +298,39 @@ function setManifestVersion(manifestPath, target) {
 }
 
 /**
- * 版本化归档：复制到 ../releases/，文件名带版本+平台+日期+序号，绝不覆盖旧版。
+ * 探测项目根（releases/ 与 .gitignore 所在的那一层）。
+ *
+ * fpk 项目有两种布局：
+ *   A 包目录在子目录下 —— <repo>/<appname>/manifest  → releases/ 应在 <repo>/releases/
+ *   B 包目录就是仓库根 —— <repo>/manifest             → releases/ 应在 <repo>/releases/
+ *
+ * 布局 B 下若还按 packDir/.. 拼路径，releases/ 会落到仓库外面（甚至落到父项目里），
+ * 产物等于散落、留档失效。判定顺序：包目录自身有 releases/ 或 .git → 它就是项目根；
+ * 否则看它的上一级。
+ */
+function resolveProjectRoot(packDir) {
+  const here = path.resolve(packDir);
+  const parent = path.resolve(here, "..");
+
+  const looksLikeRoot = (d) =>
+    fs.existsSync(path.join(d, ".git")) ||
+    fs.existsSync(path.join(d, ".gitignore")) ||
+    fs.existsSync(path.join(d, "releases"));
+
+  if (looksLikeRoot(here)) return here;
+  if (looksLikeRoot(parent)) return parent;
+  return parent;
+}
+
+/**
+ * 版本化归档：把产物「移动」到 ../releases/，文件名带版本+平台+日期+序号。
  * 返回最终写出的归档路径，供构建记录引用。
  *
  * 注意：releases/ 下的版本化 fpk 必须提交 Git 并推双远端留档（.gitignore 已用
  * ! 规则放行 releases/，详见文件头约定 4）。
  */
 function archiveToReleases(packDir, fpkPath) {
-  const releasesDir = path.join(packDir, "..", "releases");
+  const releasesDir = path.join(resolveProjectRoot(packDir), "releases");
   fs.mkdirSync(releasesDir, { recursive: true });
 
   const appname = path.basename(packDir);
@@ -305,16 +343,66 @@ function archiveToReleases(packDir, fpkPath) {
   while (fs.existsSync(dst)) {
     dst = path.join(releasesDir, `${appname}_${version}_${platform}_${date}_${n++}.fpk`);
   }
-  fs.copyFileSync(fpkPath, dst);
-  console.log(`📦 已归档（不覆盖）: ${dst}`);
+
+  // 移动优先（同一文件系统零拷贝）；跨设备时复制后删源，保证原处不留残骸。
+  // 复制会留下「同一个包在两处」的双份真相源 —— 版本对不上时排障最耗时间。
+  try {
+    fs.renameSync(fpkPath, dst);
+  } catch {
+    fs.copyFileSync(fpkPath, dst);
+    fs.rmSync(fpkPath, { force: true });
+  }
+  console.log(`📦 已归档到 releases/（移动，不留残骸）: ${dst}`);
+
+  // 清掉本次构建在包目录 / 项目根留下的中间产物
+  cleanupBuildResidue(packDir, resolveProjectRoot(packDir));
   return dst;
+}
+
+/**
+ * 清理构建残留：fnpack 会在工作目录留下 app.tgz（内层包）与未版本化的
+ * {appname}.fpk，包目录里还可能留下 appdir/、output/、*.unpacked/。
+ * 这些都是「可再生的中间物」——真源已经搬进 releases/，留着只会让人误以为
+ * 「项目根那个包才是最新」，形成两份真相源。
+ */
+function cleanupBuildResidue(packDir, projectRoot) {
+  const residueDirs = ["appdir", "output"];
+  const removed = [];
+
+  for (const base of [packDir, projectRoot]) {
+    if (!fs.existsSync(base)) continue;
+    let entries = [];
+    try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch { continue; }
+
+    for (const e of entries) {
+      const p = path.join(base, e.name);
+      if (e.isDirectory()) {
+        if (residueDirs.includes(e.name) || e.name.endsWith(".unpacked")) {
+          fs.rmSync(p, { recursive: true, force: true });
+          removed.push(p);
+        }
+      } else if (e.isFile()) {
+        // app.tgz = fnpack 打包时的内层 tar（未版本化的中间物）
+        // 未版本化的 {appname}.fpk = fnpack 固定名输出（已归档进 releases/）
+        if (e.name.endsWith(".tgz") || e.name.endsWith(".fpk")) {
+          fs.rmSync(p, { force: true });
+          removed.push(p);
+        }
+      }
+    }
+  }
+
+  if (removed.length) {
+    console.log(`🧹 已清理构建中间产物（产物只应留在 releases/）:`);
+    for (const p of removed) console.log(`   - ${p}`);
+  }
 }
 
 /**
  * 把本次构建追加到 ../releases/build-log.json，保证每一个 fpk 安装包可追溯。
  */
 function appendBuildLog(packDir, { appname, version, platform, fpkFile, note }) {
-  const releasesDir = path.join(packDir, "..", "releases");
+  const releasesDir = path.join(resolveProjectRoot(packDir), "releases");
   fs.mkdirSync(releasesDir, { recursive: true });
   const logPath = path.join(releasesDir, "build-log.json");
 
@@ -326,7 +414,7 @@ function appendBuildLog(packDir, { appname, version, platform, fpkFile, note }) 
   let commit = "";
   try {
     commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-      cwd: path.join(packDir, ".."),
+      cwd: resolveProjectRoot(packDir),
       stdio: ["ignore", "pipe", "ignore"],
     }).toString().trim();
   } catch { /* 非 git 仓库或命令不可用，忽略 */ }

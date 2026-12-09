@@ -5,6 +5,8 @@
 # （版本化 fpk 同步留档进 Git，随 gitee + gitcode 双远端同步）
 !releases/
 !releases/**/*.fpk
+!releases/**/*.zip
+!releases/**/*.tar
 !releases/build-log.json
 # fpk 打包中间产物（只允许出现在 releases/ 下）
 appdir/
