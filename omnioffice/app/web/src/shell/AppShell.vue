@@ -126,7 +126,11 @@ async function onLogout() {
     <div class="oo-main">
       <header class="oo-topbar">
         <div class="oo-topbar-lead">
-          <span class="oo-title">{{ store.activeModule?.displayName || "KwinkOffice" }}</span>
+          <div class="oo-topbar-title">
+            <span class="oo-title">{{ store.activeModule?.displayName || "KwinkOffice" }}</span>
+            <!-- 版本徽章挂载点：内容与样式由 fn-app-chrome.js 注入（标题行内，不换行） -->
+            <span class="fn-ver-badge" data-fn-version></span>
+          </div>
           <span class="oo-topbar-sub oo-truncate">{{ store.displayName }} 的工作空间</span>
         </div>
         <span class="oo-spacer" />
@@ -410,6 +414,13 @@ async function onLogout() {
   line-height: var(--oo-line-tight);
   /* 不换行：窄屏下 flex 收缩会把中文标题挤成竖排 */
   white-space: nowrap;
+}
+
+/* 标题 + 版本徽章同一行（.oo-topbar-lead 是纵向 flex，直接加徽章会掉到下一行） */
+.oo-topbar-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .oo-topbar-sub {

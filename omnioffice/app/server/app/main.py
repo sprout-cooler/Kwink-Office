@@ -24,6 +24,7 @@ from .core import audit
 from .core.config import settings
 from .core.diag import trace as diag_trace
 from .core.identity import get_identity, get_provider
+from .core.update_check import check_update
 from .db.deps import get_db
 from .db.session import SessionLocal, init_db
 from .modules import registry
@@ -102,6 +103,15 @@ def _api_router() -> None:  # noqa: C901 —— 组装业务 API（双前缀挂�
     def health():
         # 公开存活探针（cmd/main status 与冒烟测试使用）
         return {"status": "ok", "version": settings.app_version}
+
+    @router.get("/update-check")
+    def update_check():
+        """检查更新（前端右下角胶囊用）：服务端代理 Gitee releases/latest。
+
+        永远返回 200 + 业务字段：取不到更新源时给 ok:false，前端降级为
+        「请到飞牛应用中心更新」，不会因为外网不通变成 500/白屏。
+        """
+        return check_update()
 
     @router.get("/health/diag")
     def health_diag(identity=Depends(get_identity)):
