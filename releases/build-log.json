@@ -295,5 +295,14 @@
     "fpk": "omnioffice_1.0.50_all_20261211.fpk",
     "commit": "184871a",
     "note": ""
+  },
+  {
+    "ts": "2026-12-11T22:02:12.497Z",
+    "appname": "omnioffice",
+    "version": "1.0.51",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.51_all_20261211.fpk",
+    "commit": "f93caf3",
+    "note": ""
   }
 ]

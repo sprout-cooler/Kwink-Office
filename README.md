@@ -295,7 +295,7 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---
-| 1.0.50 | 2026-12-12 | 版本徽章 + 「源码 / 检查更新」胶囊：标题旁显示 `vX.Y.Z`（版本取自后端 `/api/health`），右下角旧仓库徽标换成共享脚本 `_shared/fn-app-chrome.js`（样式自注入，`index.html` 里内联的徽标 HTML/弹窗/脚本整段删除，前端不再写这类 CSS）；新增后端 `GET /api/update-check`（服务端代理 Gitee `releases/latest`，6 秒超时，版本只比数字段，任何异常都返回 HTTP 200 + `ok:false`，前端降级为「请到飞牛应用中心更新」而不白屏报错）；检查更新只走后端代理，前端不直连 Gitee，避免 CORS 与 CSP 放宽 |
+| 1.0.51 | 2026-12-12 | 版本徽章 + 「源码 / 检查更新」胶囊：标题旁显示 `vX.Y.Z`（版本取自后端 `/api/health`），右下角旧仓库徽标换成共享脚本 `_shared/fn-app-chrome.js`（样式自注入，`index.html` 里内联的徽标 HTML/弹窗/脚本整段删除，前端不再写这类 CSS）；新增后端 `GET /api/update-check`（服务端代理 Gitee `releases/latest`，6 秒超时，版本只比数字段，任何异常都返回 HTTP 200 + `ok:false`，前端降级为「请到飞牛应用中心更新」而不白屏报错）；检查更新只走后端代理，前端不直连 Gitee，避免 CORS 与 CSP 放宽 |
 | 1.0.50 | 2026-12-09 | releases/ 只保留最新版本：新增 `scripts/prune-releases.mjs`（按应用/插件分组只留最高版本，旧品牌归一，元数据不动），`release.mjs` 发布成功后自动清理（`--no-prune` 可跳过）；清理 releases/ 历史包 166 个，仅留 14 个当前版本包，三平台发行版附件不受影响 |
 | 1.0.50 | 2026-12-09 | 移除 CI 发布路线，只保留本地一键发三平台：删除 `.github/workflows/publish-release.yml`（不再需要 Actions 与 Secrets），改由 `node scripts/release.mjs` 一键完成提交 → 打 tag → 推 tag → 发三平台发行版；发布流程与踩坑文档同步更新 |
 
