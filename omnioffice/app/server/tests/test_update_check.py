@@ -112,5 +112,37 @@ class CheckUpdateDegradeTest(unittest.TestCase):
         self.assertEqual(data["releaseUrl"], update_check.RELEASE_URL)
 
 
+class ResponseBodyGuardTest(unittest.TestCase):
+    """响应体异常：超上限必须快速降级，不做无上限读取。"""
+
+    def test_oversized_body_degrades_to_network(self):
+        payload = b"x" * (update_check.BODY_LIMIT + 1)
+        data = call_check(return_value=FakeResponse(payload))
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["reason"], "network")
+        self.assertIn("响应过大", data["message"])
+
+
+class CompareVersionBoundaryTest(unittest.TestCase):
+    """版本比较边界：按数字段比较，不是字符串比较。"""
+
+    def test_patch_segment_is_numeric(self):
+        self.assertEqual(update_check.compare_version("1.0.10", "1.0.9"), 1)
+        self.assertEqual(update_check.compare_version("1.0.9", "1.0.10"), -1)
+
+    def test_missing_segment_defaults_to_zero(self):
+        self.assertEqual(update_check.compare_version("0.2", "0.2.0"), 0)
+
+    def test_prefix_and_whitespace_are_ignored(self):
+        self.assertEqual(update_check.compare_version(" v1.2.3 ", "1.2.3"), 0)
+        self.assertEqual(update_check.compare_version("V2.0.0", "1.9.9"), 1)
+
+    def test_non_ascii_digit_does_not_raise(self):
+        """``'²'.isdigit()`` 为 True 但 ``int('²')`` 抛 ValueError（已实测），
+        段解析必须只认 ASCII 数字，不能因为上游给了奇怪 tag 就变成解析异常。"""
+        self.assertEqual(update_check._segment("²"), 0)
+        self.assertEqual(update_check.compare_version("1.0.²", "1.0.1"), -1)
+
+
 if __name__ == "__main__":
     unittest.main()

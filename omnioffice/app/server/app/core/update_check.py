@@ -32,6 +32,8 @@ API_URL = f"https://gitee.com/api/v5/repos/{GITEE_OWNER}/{GITEE_REPO}/releases/l
 
 TIMEOUT_SEC = 6
 NOTES_LIMIT = 1500
+# 响应体上限：发行版元数据只有几 KB（实测现网 2820 字节），上游异常返回大页面时据此快速失败
+BODY_LIMIT = 512 * 1024
 
 
 def normalize(version: Any) -> str:
@@ -55,10 +57,15 @@ def compare_version(a: Any, b: Any) -> int:
 
 
 def _segment(part: str) -> int:
-    """取段内前导数字：'49-rc1' → 49，'x' → 0。"""
+    """取段内前导 ASCII 数字：'49-rc1' → 49，'x' → 0。
+
+    只认 ASCII 0-9：str.isdigit() 对 '²' 这类字符同样返回 True，
+    而 int('²') 会抛 ValueError（已实测），用 isdigit 判断会让「上游给了奇怪 tag」
+    变成解析异常而不是一次正常的版本比较。
+    """
     digits = ""
     for ch in part:
-        if not ch.isdigit():
+        if ch < "0" or ch > "9":
             break
         digits += ch
     return int(digits) if digits else 0
@@ -79,7 +86,9 @@ def _fetch_latest() -> dict:
         },
     )
     with urllib.request.urlopen(req, timeout=TIMEOUT_SEC) as resp:  # noqa: S310 —— 常量 https 地址
-        raw = resp.read()
+        raw = resp.read(BODY_LIMIT + 1)
+    if len(raw) > BODY_LIMIT:
+        raise ValueError("更新源响应过大")
     data = json.loads(raw.decode("utf-8", "replace"))
     if not isinstance(data, dict):
         raise ValueError("更新源返回的不是 JSON 对象")
