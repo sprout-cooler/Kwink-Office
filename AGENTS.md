@@ -388,6 +388,15 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 | 校验 | 脚本内置：`docker manifest inspect` 断言两架构齐全 + 版本/latest 的 index digest 必须相同；手工复核同命令 |
 
 - **镜像不存在 = 装机直接失败**：compose 指向预构建镜像，本项目的镜像推送不是可选项。
+- **builder 固定 `fn-push`（2026-12-21 定稿）**：本机只此一个 docker-container builder，同时构建
+  `linux/amd64` + `linux/arm64`；脚本 `BUILDX_BUILDER` 默认值就是 `fn-push`。
+  **不要再按项目或架构新建 builder**。它的 `buildkitd.toml` 含 `[dns] nameservers`
+  （223.5.5.5 / 119.29.29.29 / 180.76.76.76）与 docker.io mirrors（docker.fnnas.com / docker.1ms.run），
+  **创建时固化 —— 改配置只能 `docker buildx rm fn-push` 后按新配置重建**。
+- **构建必须 `--network host`**：不加会因 buildkit 容器网络质量差导致 apt 类构建失败（实测 `exit 100`）。
+- **合成 index + 回读验证通过后删本地中间镜像** `:<版本>-amd64` / `:<版本>-arm64`
+  （曾把 Docker 数据盘顶到 89.83GB，清理后降到 17.30GB）；`--keep-intermediate` 可跳过；
+  **只删本机，远端分架构 tag 保留**；删前先判断镜像存在，不得因不存在而报错退出。
 - **2026-12-20 已补推 1.0.54 双架构**：`1.0.54` 与 `latest` 同一 index digest
   `sha256:1d6496ac…`，平台 `linux/amd64` + `linux/arm64`（匿名回读 + 匿名 arm64 实拉核对）。
   分架构 tag `1.0.54-amd64` / `1.0.54-arm64` 保留作为来源凭证。

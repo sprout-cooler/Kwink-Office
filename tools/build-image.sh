@@ -14,6 +14,7 @@
 #   bash tools/build-image.sh --single-arch arm64
 #   bash tools/build-image.sh --tag 1.0.55     # 覆盖版本（默认读 omnioffice/manifest）
 #   bash tools/build-image.sh --allow-overwrite # 允许覆盖已存在的远端 tag（默认禁止）
+#   bash tools/build-image.sh --keep-intermediate # 保留本机 :<版本>-<arch> 中间镜像（默认验证通过后删）
 #
 # ORDER OF OPERATIONS（先打包）
 #   1) powershell -ExecutionPolicy Bypass -File tools\package-fpk.ps1
@@ -32,6 +33,17 @@
 #   实测：builder 里的 buildkit 进程连 auth.docker.io 走 IPv6，报
 #   "dial tcp 4.78.139.54:443: connectex: ... actively refused it"；
 #   而 CLI 侧走代理能通。所以构建与推送分开，最后由 CLI 合成 manifest list。
+#
+# BUILDER NOTE（2026-12-21 定稿，项目群统一）
+#   · builder 固定 = fn-push（即 BUILDX_BUILDER 的默认值）。本机只保留这一个
+#     docker-container builder，它同时构建 linux/amd64 + linux/arm64（QEMU）；
+#     **不要再按项目或架构新建 builder**。
+#   · fn-push 的 buildkitd.toml 内含 [dns] nameservers 与 [registry.'docker.io'] mirrors；
+#     该配置在 `buildx create` 时**固化**，改配置只能 `buildx rm fn-push` 后按新配置重建。
+#   · 构建必须带 --network host（不加会因 buildkit 容器网络质量差导致 apt 失败 exit 100）。
+#   · 合成 index 且回读验证通过后，删除本机 :<版本>-amd64 / :<版本>-arm64 中间镜像
+#     （这两个曾把 Docker 数据盘顶到 89.83GB，压缩后降到 17.30GB）；远端分架构 tag 保留。
+#     --keep-intermediate 可跳过清理。
 #
 # PREREQS
 #   · 本机已 docker login（凭据在 Docker 凭据助手，脚本不接触任何口令）
@@ -52,7 +64,7 @@ CONTEXT="${OO_CONTEXT:-omnioffice/app}"
 DOCKERFILE="${OO_DOCKERFILE:-docker/Dockerfile.api}"
 BASE="${BASE_IMAGE:-python:3.12-slim}"
 BUILD_NETWORK="${BUILD_NETWORK:-host}"
-BUILDX_BUILDER="${BUILDX_BUILDER:-}"
+BUILDX_BUILDER="${BUILDX_BUILDER:-fn-push}"
 PUSH_PROXY="${PUSH_PROXY:-${HTTPS_PROXY:-${HTTP_PROXY:-}}}"
 
 ARCHES="amd64 arm64"
@@ -61,6 +73,7 @@ TAG="${OO_TAG:-}"
 DO_PUSH=1
 DRY_RUN=0
 ALLOW_OVERWRITE=0
+KEEP_INTERMEDIATE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -73,6 +86,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="${2:-}"; shift ;;
     --image) IMAGE="${2:-}"; shift ;;
     --allow-overwrite) ALLOW_OVERWRITE=1 ;;
+    --keep-intermediate) KEEP_INTERMEDIATE=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help) awk 'NR>1 && /^set -euo pipefail/ {exit} NR>1' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
@@ -225,7 +239,25 @@ else
   for a in $ARCHES; do say "  linux/$a digest: $(arch_digest "$IMAGE:$TAG" "$a")"; done
 fi
 
-# ---- 7. 完成 ----
+# ---- 7. 清理本地中间镜像（必须在合成 index 与回读验证之后；远端分架构 tag 不动） ----
+if [ "$KEEP_INTERMEDIATE" = "1" ]; then
+  step "保留本地中间镜像（--keep-intermediate）"
+  for a in $ARCHES; do say "保留：$IMAGE:$TAG-$a"; done
+else
+  step "清理本地中间镜像（只删本机 $IMAGE:$TAG-<arch>）"
+  for a in $ARCHES; do
+    REF="$IMAGE:$TAG-$a"
+    if [ "$DRY_RUN" = "1" ]; then
+      say "存在才删：docker rmi $REF"
+    elif docker image inspect "$REF" >/dev/null 2>&1; then
+      if docker rmi "$REF" >/dev/null 2>&1; then say "已删除本地：$REF"; else say "⚠️ 删除失败（不中断，稍后手工 docker rmi）：$REF"; fi
+    else
+      say "跳过（本机无此镜像）：$REF"
+    fi
+  done
+fi
+
+# ---- 8. 完成 ----
 step "完成"
 say "已发布：$IMAGE:$TAG 与 $IMAGE:latest（$ARCHES）"
 say "拉取：docker pull $IMAGE:$TAG"
