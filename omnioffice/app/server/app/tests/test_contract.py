@@ -100,6 +100,35 @@ class TestContainerRuntimeRedlines(unittest.TestCase):
             "api/worker 应用 condition: service_healthy（§1.10，depends_on 不等于服务可用）",
         )
 
+    def test_network_reuses_system_bridge(self):
+        """应用中心审核驳回修复（v1.0.54）：禁止为普通服务互通自建 bridge 网络与网段。
+
+        驳回原文：「应用为普通服务互通新建了 omnioffice_default 自定义 bridge 网络并
+        额外分配网段……请复用系统 trim-default 或 Docker 内置 bridge」。
+        根因：compose 原先没有 networks 段，`docker compose -p omnioffice up -d`
+        会按 `<项目名>_default` 自动建网并另占一个网段。
+        """
+        self.assertRegex(self.compose, r"(?m)^networks:\s*$", "缺少顶层 networks 段（会被自动建网）")
+        self.assertIn("trim-default", self.compose, "必须复用系统网络 trim-default")
+        self.assertRegex(
+            self.compose,
+            r"(?m)^\s+external:\s*true\s*$",
+            "trim-default 必须声明 external: true（系统网络不由本应用创建/删除）",
+        )
+        self.assertNotRegex(
+            self.compose,
+            r"(?m)^\s+(subnet|ipam|gateway)\s*:",
+            "不得声明自定义网段 / ipam / 网关（审核驳回项）",
+        )
+        self.assertNotIn("network_mode: host", self.compose, "不得改用 host 网络（端口与安全边界不可控）")
+
+    def test_service_dsn_uses_unique_container_names(self):
+        """trim-default 多应用共用：服务名可能撞名，连接串必须用全局唯一容器名。"""
+        self.assertIn("@omnioffice-postgres:5432", self.compose, "DATABASE_URL 应指向唯一容器名")
+        self.assertIn("redis://omnioffice-redis:6379", self.compose, "REDIS_URL 应指向唯一容器名")
+        self.assertNotIn("@postgres:5432", self.compose, "禁止用可能撞名的服务名 postgres 做 DNS")
+        self.assertNotIn("redis://redis:6379", self.compose, "禁止用可能撞名的服务名 redis 做 DNS")
+
     def test_gateway_prefix_dual_mount(self):
         """§1.2 / Agent 指南案例 5：API 必须双前缀挂载，否则网关下 404 被 SPA 吞成 HTML。"""
         self.assertIn(

@@ -34,6 +34,34 @@ compose() {
   docker compose -f "$COMPOSE_FILE" -p "$PROJECT_NAME" "$@"
 }
 
+# v1.0.54（应用中心审核驳回修复）：网络不再由本应用创建。
+# compose 已声明 networks.default = 系统网络 trim-default（external，见 compose 顶部注释），
+# 这里只做两件事：
+#   1) 启动前确认系统网络存在 —— 缺了就明确写日志并非零退出，
+#      绝不再退化成「自建一张 omnioffice_default 并另占一个网段」；
+#   2) 清理旧版本（≤1.0.53）遗留的自建网络 omnioffice_default ——
+#      它已不被使用却仍占着一个网段；有容器在用时 `docker network rm` 会失败，
+#      失败就保持原样，不打断运行中的容器。
+APP_NETWORK="trim-default"
+LEGACY_NETWORK="omnioffice_default"
+
+ensure_system_network() {
+  if docker network inspect "$APP_NETWORK" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "system docker network '${APP_NETWORK}' not found. This app reuses the fnOS system network instead of creating its own bridge network; please check the Docker service on the NAS." >> "$TRIM_TEMP_LOGFILE"
+  return 1
+}
+
+prune_legacy_network() {
+  if ! docker network inspect "$LEGACY_NETWORK" >/dev/null 2>&1; then
+    return 0
+  fi
+  if docker network rm "$LEGACY_NETWORK" >/dev/null 2>&1; then
+    echo "removed legacy self-created docker network ${LEGACY_NETWORK} (no longer used)" >> "$TRIM_TEMP_LOGFILE"
+  fi
+}
+
 case "$1" in
   start)
     # mkdir 失败不能中断启动（容器内也会 ensure_dir），
@@ -47,11 +75,17 @@ case "$1" in
       cp -rn "${TRIM_APPDEST}/share/." "${DATA_ROOT}/" 2>/dev/null \
         && echo "legacy data migrated from ${TRIM_APPDEST}/share" >> "$TRIM_TEMP_LOGFILE"
     fi
-    compose up -d
+    ensure_system_network || exit 1
+    if ! compose up -d; then
+      echo "docker compose up -d failed (network: ${APP_NETWORK})" >> "$TRIM_TEMP_LOGFILE"
+      exit 1
+    fi
+    prune_legacy_network
     ;;
   stop)
     compose down
     rm -f "${TRIM_APPDEST}/app.sock"
+    prune_legacy_network
     ;;
   status)
     if compose ps --services --filter status=running | grep -q "api"; then

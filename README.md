@@ -295,6 +295,7 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---
+| 1.0.54 | 2026-12-20 | 飞牛应用中心审核驳回修复（网络）：原 `docker-compose.yaml` 没有 `networks` 段，`cmd/main` 用 `docker compose -p omnioffice up -d` 拉起时 Compose 会自动新建 `omnioffice_default` 并另占一个网段，正是驳回项。现改为复用系统网络 `trim-default`（`external: true`：网段与生命周期归系统，`compose down` 不会删它），本应用不再创建网络、不再分配网段；因该网络是多应用共用，`api`/`worker` 的 `DATABASE_URL` / `REDIS_URL` 改用全局唯一容器名 `omnioffice-postgres` / `omnioffice-redis` 并显式声明 `aliases`，避免与别的应用的服务别名撞名；`cmd/main` 启动前校验系统网络存在（缺失即写 `TRIM_TEMP_LOGFILE` 并非零退出，不再退化成自建网络）、`compose up` 失败可见，并清理旧版本遗留的空置 `omnioffice_default`；补两条契约单测锁死「禁止自建网络/网段」与「连接串用唯一容器名」。 |
 | 1.0.53 | 2026-12-18 | 检查更新与共享胶囊的健壮性收口（不改版式、不改接口契约）：① 响应体加 512 KiB 上限（实测现网发行版接口响应 2820 字节），异常大响应不再无上限缓冲；② 版本段解析只认 ASCII 数字（`'²'.isdigit()` 为 True 但 `int('²')` 抛 ValueError，已实测，原来会让奇怪 tag 变成解析异常）；③ 共享脚本：点 × 或点遮罩关闭弹窗后不再残留 document 级键盘监听，版本徽章请求加 `cache: 'no-store'` 不再显示升级前的旧版本号；④ 单测 7 → 12 条（补超上限、版本比较边界、非 ASCII 数字段）。 |
 | 1.0.52 | 2026-12-13 | 为 /api/update-check 补 404 / 超时 / 无版本号三条负向单测，断言"降级返回而不是抛错" |
 | 1.0.51 | 2026-12-12 | 版本徽章 + 「源码 / 检查更新」胶囊：标题旁显示 `vX.Y.Z`（版本取自后端 `/api/health`），右下角旧仓库徽标换成共享脚本 `_shared/fn-app-chrome.js`（样式自注入，`index.html` 里内联的徽标 HTML/弹窗/脚本整段删除，前端不再写这类 CSS）；新增后端 `GET /api/update-check`（服务端代理 Gitee `releases/latest`，6 秒超时，版本只比数字段，任何异常都返回 HTTP 200 + `ok:false`，前端降级为「请到飞牛应用中心更新」而不白屏报错）；检查更新只走后端代理，前端不直连 Gitee，避免 CORS 与 CSP 放宽 |

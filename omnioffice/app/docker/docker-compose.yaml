@@ -27,9 +27,29 @@
 #      版本号由 scripts/build-fpk.js 在打包时统一递增并回写本文件
 #      （manifest + APP_VERSION 兜底值 + image tag 三处一起同步），
 #      因此**这里必须与当前 manifest.version 保持一致**，不要手改。
+#
+# v1.0.54 修复（飞牛应用中心审核驳回 —— 自建网络）：
+#   驳回原文：「应用为普通服务互通新建了 omnioffice_default 自定义 bridge 网络并
+#   额外分配网段，未提供与实际功能相符的必要性依据。请复用系统 trim-default 或
+#   Docker 内置 bridge」。
+#   事实来源：本文件此前**没有 networks 段**，而 cmd/main 用
+#   `docker compose -p omnioffice up -d` 拉起 → Compose 默认按 `<项目名>_default`
+#   自动建一张 bridge 网络，并从默认地址池里另分一个网段出去。
+#   现改为复用 fnOS 系统网络 trim-default（external）：
+#     · 网段分配与网络生命周期归系统，本应用**不创建、不分配网段**；
+#     · external 网络 `docker compose down` 不会删除 → 卸载/升级不误删系统网络；
+#     · 四服务仍同处一张网络，靠容器名/别名互通（api 必须能连 postgres、redis）。
+#   ⚠️ trim-default 是**多应用共用**网络，Compose 会自动把服务名（postgres / redis）
+#   注册为网络别名，可能与别的应用同名 → 连接串一律用**全局唯一的容器名**，
+#   并对 postgres / redis 显式声明 aliases 双保险（容器名在 Docker 内全局唯一）。
+networks:
+  default:
+    name: trim-default
+    external: true
+
 services:
   api:
-    image: kwink/kwinkoffice:${APP_VERSION:-1.0.53}
+    image: kwink/kwinkoffice:${APP_VERSION:-1.0.54}
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
@@ -42,9 +62,9 @@ services:
       # 历史遗留目录：升级前模板/原图落在安装目录下，升级时被清空。
       # 保留只读挂载，让服务端能把仍在的旧文件搬进新目录（一次性迁移）。
       - LEGACY_DATA_DIR=/legacy-data
-      - APP_VERSION=${APP_VERSION:-1.0.53}
-      - DATABASE_URL=postgresql://omnioffice:omnioffice@postgres:5432/omnioffice
-      - REDIS_URL=redis://redis:6379/0
+      - APP_VERSION=${APP_VERSION:-1.0.54}
+      - DATABASE_URL=postgresql://omnioffice:omnioffice@omnioffice-postgres:5432/omnioffice
+      - REDIS_URL=redis://omnioffice-redis:6379/0
       - LLM_API_KEY=${llm_api_key}
       - LLM_BASE_URL=${llm_base_url}
       - LLM_BASE_URL_CUSTOM=${llm_base_url_custom}
@@ -63,7 +83,7 @@ services:
         condition: service_started
 
   worker:
-    image: kwink/kwinkoffice:${APP_VERSION:-1.0.53}
+    image: kwink/kwinkoffice:${APP_VERSION:-1.0.54}
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
@@ -72,8 +92,8 @@ services:
     command: ["python", "-m", "app.worker"]
     environment:
       - DATA_DIR=/data
-      - DATABASE_URL=postgresql://omnioffice:omnioffice@postgres:5432/omnioffice
-      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=postgresql://omnioffice:omnioffice@omnioffice-postgres:5432/omnioffice
+      - REDIS_URL=redis://omnioffice-redis:6379/0
       - LLM_API_KEY=${llm_api_key}
       - LLM_BASE_URL=${llm_base_url}
       - LLM_BASE_URL_CUSTOM=${llm_base_url_custom}
@@ -104,6 +124,11 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
+    networks:
+      default:
+        # 共用 trim-default 时必须用全局唯一名做 DNS（服务名 postgres 可能与其他应用重名）
+        aliases:
+          - omnioffice-postgres
 
   redis:
     image: redis:7-alpine
@@ -111,3 +136,7 @@ services:
     restart: unless-stopped
     volumes:
       - ${TRIM_PKGVAR}/redis:/data
+    networks:
+      default:
+        aliases:
+          - omnioffice-redis

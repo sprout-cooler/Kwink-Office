@@ -322,5 +322,14 @@
     "fpk": "omnioffice_1.0.53_all_20261218.fpk",
     "commit": "ff861f4",
     "note": ""
+  },
+  {
+    "ts": "2026-12-20T08:02:32.448Z",
+    "appname": "omnioffice",
+    "version": "1.0.54",
+    "platform": "all",
+    "fpk": "omnioffice_1.0.54_all_20261220.fpk",
+    "commit": "a111001",
+    "note": "应用中心审核驳回修复：不再自建 omnioffice_default 网络与网段，改为复用系统 trim-default（external），连接串改用唯一容器名，启动校验系统网络并清理旧遗留网络"
   }
 ]
