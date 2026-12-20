@@ -575,6 +575,24 @@ function resolveTargetCommitish(repoRoot, tag) {
 }
 
 /**
+ * 找一个 URL 指向该平台 host 的已配置 git 远端名（如 gitee / gitcode / github）。
+ * 发布流程已经有可用的远端凭据，探测 tag 时优先走它，避免把 API 令牌当 git 口令用。
+ */
+function findRemoteForHost(repoRoot, host) {
+  try {
+    const out = execFileSync("git", ["-C", repoRoot, "remote", "-v"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    });
+    for (const line of out.split(/\r?\n/)) {
+      const m = line.match(/^(\S+)\s+(\S+)\s+\(push\)$/);
+      if (!m) continue;
+      if (m[2].includes(host)) return m[1];
+    }
+  } catch { /* 非 git 仓库 */ }
+  return null;
+}
+
+/**
  * 确保目标平台有这个 tag。
  *
  * 发行版依附于 tag。Gitee / GitCode 上未必已有该 tag ——
@@ -594,20 +612,39 @@ async function ensureTagOnPlatform(platKey, plat, repo, tag, repoRoot, dryRun) {
     : platKey === "gitcode" ? "gitcode.com"
     : "github.com";
 
-  const tokenUrl = `https://x-access-token:${encodeURIComponent(plat.token)}@${host}/${repo.owner}/${repo.repo}.git`;
+  // 令牌当 git 口令用时，用户名必须符合各平台的约定：
+  //   GitHub / GitCode 认 x-access-token；
+  //   Gitee 只认**令牌所属账号名**，用 x-access-token 会被服务端直接判
+  //   "The token username invalid" 并返回 403（v1.0.54 发版实测）。
+  const tokenUser = platKey === "gitee" ? repo.owner : "x-access-token";
+  const tokenUrl = `https://${tokenUser}:${encodeURIComponent(plat.token)}@${host}/${repo.owner}/${repo.repo}.git`;
 
-  // 先看远端有没有这个 tag
+  // 先看远端有没有这个 tag。
+  // 第一优先用**已配置的远端名**探测（SSH / 本地凭据）：发布流程在上一步
+  // `git push <remote> <tag>` 已经把 tag 推到所有远端，正常路径下这里必然命中，
+  // 根本不该再动用令牌 —— 令牌只用于「远端确实没有 tag」的兜底补推。
   let hasTag = false;
   if (process.env.PUBLISH_SKIP_TAG_PUSH === "1") {
     // 自测/离线模式：跳过真实远端探测与推送
     hasTag = true;
   } else {
-    try {
-      const out = execFileSync("git", ["ls-remote", "--tags", tokenUrl, `refs/tags/${tag}`], {
-        encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-      });
-      hasTag = Boolean(out && out.trim());
-    } catch { /* 查不到就当作没有 */ }
+    const remoteName = findRemoteForHost(repoRoot, host);
+    if (remoteName) {
+      try {
+        const out = execFileSync("git", ["ls-remote", "--tags", remoteName, `refs/tags/${tag}`], {
+          encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+        });
+        hasTag = Boolean(out && out.trim());
+      } catch { /* 远端不可达，继续用令牌探测 */ }
+    }
+    if (!hasTag) {
+      try {
+        const out = execFileSync("git", ["ls-remote", "--tags", tokenUrl, `refs/tags/${tag}`], {
+          encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+        });
+        hasTag = Boolean(out && out.trim());
+      } catch { /* 查不到就当作没有 */ }
+    }
   }
 
   if (hasTag) return { ok: true, alreadyThere: true };

@@ -280,6 +280,11 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 22 条真坑的症状→根因→修法→判据，见项目群根目录的
 `发行版发布-踩坑与经验.md`。
 
+> **Gitee 令牌不能当 git 口令盲用**（v1.0.54 发版实测）：`git ls-remote/push https://x-access-token:<令牌>@gitee.com/...`
+> 会被服务端判 `The token username invalid` 并返回 403（GitHub / GitCode 认这个用户名，Gitee 只认**令牌所属账号名**）。
+> 现已改为：探测 tag 优先用**已配置的远端**（SSH），远端确实没有才退回令牌补推，且 Gitee 的用户名取令牌所属账号。
+> 同一令牌调 API（`access_token` 查询参数）本来就能用 —— 失败的只是 git 口令这一条路。
+
 ## 七、安装到飞牛 NAS
 
 1. 从 `releases/` 取对应版本的 `.fpk`
