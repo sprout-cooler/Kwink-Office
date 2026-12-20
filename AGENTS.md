@@ -382,10 +382,10 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 | 项 | 值 |
 |---|---|
 | 镜像 | `kwink/kwinkoffice`（compose 里 `image: kwink/kwinkoffice:${APP_VERSION}` 必须与版本一致） |
-| 架构 | `linux/amd64` + `linux/arm64`（2026-12-20 起双架构发布；`tools/build-image.sh` 仍只构建 amd64 —— 见下方说明） |
+| 架构 | `linux/amd64` + `linux/arm64`；`tools/build-image.sh` **默认双架构**（2026-12-20 脚本改造） |
 | 版本来源 | `omnioffice/manifest` 的 `version`，且必须等于 compose 的 image tag |
-| 发布入口 | `bash tools/build-image.sh --push`；**必须先跑** `tools/package-fpk.ps1`（它升版本并回写 compose） |
-| 校验 | `docker manifest inspect kwink/kwinkoffice:<版本>` + `docker pull` 比对 digest |
+| 发布入口 | `bash tools/build-image.sh`（默认双架构构建 + 推 `<版本>`、`latest`）；**必须先跑** `tools/package-fpk.ps1`（它升版本并回写 compose） |
+| 校验 | 脚本内置：`docker manifest inspect` 断言两架构齐全 + 版本/latest 的 index digest 必须相同；手工复核同命令 |
 
 - **镜像不存在 = 装机直接失败**：compose 指向预构建镜像，本项目的镜像推送不是可选项。
 - **2026-12-20 已补推 1.0.54 双架构**：`1.0.54` 与 `latest` 同一 index digest
@@ -393,12 +393,18 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
   分架构 tag `1.0.54-amd64` / `1.0.54-arm64` 保留作为来源凭证。
   ⚠️ arm64 基础镜像 `python:3.12-slim` 实际落在 Debian **trixie**（amd64 侧是 bookworm），
   两架构镜像内容不完全同源，改依赖前要两边都验证。
-- **脚本已修 latest**：`tools/build-image.sh` 原先只推版本 tag（历史事故：`latest` 停在 1.0.49
-  而版本已到 1.0.53），现在推完版本 tag 会 `docker tag` 同一个本地镜像再推 `latest`，
-  保证两者 digest 一致。
-- ⚠️ **脚本仍只构建 amd64**：`latest` 已升级为双架构后，若下次发版只跑该脚本会把 `latest`
-  降级回单架构。下次发版前必须先按上级 0-K 的「分架构构建 + CLI 推送 + imagetools create」
-  流程改造脚本，或在脚本外补 arm64 后再合成 manifest。
+- **脚本已改造为双架构（2026-12-20）**：`tools/build-image.sh` 现在是
+  「分架构 `--load` 构建（amd64 / arm64，带 `--network host`）→ CLI 分别 push `:<版本>-<arch>`
+  → `buildx imagetools create` 同时产出 `<版本>` 与 `latest`」。旧版只推版本 tag（历史事故：
+  `latest` 停在 1.0.49 而版本已到 1.0.53）与只建 amd64 两个问题一并修掉。
+  - 默认就是双架构 + 推送；`--single-arch [amd64|arm64]` 是显式单架构快速出口（重跑会把
+    `latest` 降级，只在应急时用）。
+  - `--dry-run` 只打印将执行命令；`--no-push` 只构建（本地校验）。
+  - 已发布版本默认**禁止覆盖**，需 `--allow-overwrite` 才放行。
+  - 任一架构构建或推送失败 → 立即非零退出，**不进合成步骤**，`latest` 不会被指向残缺镜像；
+    错误按架构粒度打印（哪个 arch、退出码多少）。
+  - 旧的「NAS 构建 + OCI tar 回传」链路已移除（本机 buildx 双架构实测可行）。
+- `scripts/release.mjs` 第 6 步已接入该脚本（`--no-image` 可跳过）；镜像失败则整次发版返回非零。
 
 ---
 

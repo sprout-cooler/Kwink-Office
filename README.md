@@ -15,6 +15,7 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
+| 未发布（工具链） | 2026-12-20 | `tools/build-image.sh` **改为默认双架构**：分架构 `--load` 构建（`linux/amd64` + `linux/arm64`，带 `--network host`）→ 分别推 `:<版本>-<arch>` → `buildx imagetools create` 合成 `<版本>` 与 `latest`（同一 index digest）→ `docker manifest inspect` 回读断言。新增 `--dry-run` / `--no-push` / `--single-arch` / `--allow-overwrite`；已发布版本默认拒绝覆盖；任一架构构建或推送失败立即非零退出，`latest` 不会被降级成残缺镜像。`scripts/release.mjs` 发版链路已接入（`--no-image` 跳过） |
 | 未发布（工具链） | 2026-12-20 | 修 `tools/build-image.sh` **只推版本 tag、不推 `latest`** 的缺陷（线上 `latest` 曾停在 1.0.49，而版本 tag 已到 1.0.53，用户按 compose 拉 `latest` 会拿到旧镜像）；现推完版本 tag 后用同一个本地镜像补推 `latest`，两者 digest 一致。同批把 `1.0.54` 补推为 `linux/amd64` + `linux/arm64` 多架构（`latest` 同 digest），应用代码与 fpk 无改动 |
 
 ---
@@ -182,6 +183,22 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1
 - 每次打包自动递增 `manifest.version`，**绝不复用版本号**（复用会撞已有 git tag 直接报错退出）
 - 产物归档为 `releases/omnioffice_<版本>_<平台>_<日期>.fpk`，**只新增不覆盖**
 - 版本化安装包与 `build-log.json` 一并提交进 Git，盘上不覆盖、git 里也留档
+
+**Docker 镜像（默认双架构，铁律 0-K）**：
+
+```bash
+bash tools/build-image.sh                 # amd64 + arm64：构建并推 <版本> 与 latest
+bash tools/build-image.sh --dry-run       # 只打印将执行的命令
+bash tools/build-image.sh --no-push       # 只构建（本地校验）
+bash tools/build-image.sh --single-arch   # 单架构快速出口（应急；会让 latest 降级）
+```
+
+> 版本取自 `omnioffice/manifest`，且必须等于 compose 里的 image tag —— 所以**先跑** `package-fpk.ps1`。
+> 流程是「分架构 `--load` 构建 → 分别 push `:<版本>-<arch>` → `buildx imagetools create` 合成
+> `<版本>` 与 `latest`」（`buildx --push` 在本机连不上 auth.docker.io）。任一架构失败立即非零退出，
+> `latest` 不会被指向残缺镜像；已发布版本默认拒绝覆盖（`--allow-overwrite` 才放行）。
+> 前置：本机 `docker login` + 能访问 `registry-1.docker.io` 的代理（`PUSH_PROXY`）。
+> `node scripts/release.mjs` 发版时会自动调用（`--no-image` 跳过）。
 
 **Git 仓库**（双远端，每版都推）：
 
