@@ -9,6 +9,16 @@
 
 ---
 
+## 更新说明
+
+> 产品版本变更的完整历史见 `releases/build-log.json` 与 `omnioffice/manifest` 的 `changelog`。
+
+| 版本 | 日期 | 变更要点 |
+|---|---|---|
+| 未发布（工具链） | 2026-12-20 | 修 `tools/build-image.sh` **只推版本 tag、不推 `latest`** 的缺陷（线上 `latest` 曾停在 1.0.49，而版本 tag 已到 1.0.53，用户按 compose 拉 `latest` 会拿到旧镜像）；现推完版本 tag 后用同一个本地镜像补推 `latest`，两者 digest 一致。同批把 `1.0.54` 补推为 `linux/amd64` + `linux/arm64` 多架构（`latest` 同 digest），应用代码与 fpk 无改动 |
+
+---
+
 ## 一、这是什么
 
 一个装在飞牛 NAS 上的 Docker 化第三方应用，用户从桌面图标点开即用，无需自建账号体系。

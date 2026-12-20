@@ -21,9 +21,18 @@
 #         compose (APP_VERSION fallback + image tag) to the same version
 #   2) bash tools/build-image.sh --push
 #      -> builds that exact version and pushes it to Docker Hub
+#      -> also updates `:latest` (same digest as the version tag; 铁律 0-K)
 #   3) install the .fpk -> the NAS pulls the prebuilt image
 #   The tag always comes from the manifest, so the image and the fpk can
 #   never drift apart.
+#
+# ARCH NOTE (铁律 0-K)
+#   This script builds linux/amd64 ONLY (LibreOffice is installed at build
+#   time, cross-building arm64 needs QEMU emulation).
+#   If the same version is also published for arm64, do NOT rely on this
+#   script alone: build/push `:<version>-arm64` and merge both with
+#   `docker buildx imagetools create -t <image>:<version> -t <image>:latest ...`
+#   so `latest` never silently degrades to a single-arch manifest.
 #
 # PIPELINE (same shape as the verified KwinkGuide flow)
 #   1. NAS builds the image (the NAS has registry mirrors configured in
@@ -202,5 +211,16 @@ fi
 echo "==> pushing $IMAGE:$TAG"
 docker push "$IMAGE:$TAG"
 
-echo "==> done: $IMAGE:$TAG"
-echo "    pull:  docker pull $IMAGE:$TAG"
+# ---- latest 必须与版本 tag 同一 digest（铁律 0-K）----
+# 历史事故：latest 长期停在 1.0.49，而版本 tag 已到 1.0.53（2026-12-20 核对 Docker Hub），
+# 用户按 compose 拉 latest 就会拿到旧镜像。所以推完版本 tag 必须同步 latest。
+# 用 docker tag 指向刚推的本地镜像，保证两者 digest 一致（不是再 build 一次）。
+echo "==> tagging + pushing $IMAGE:latest (same digest as $TAG)"
+docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+docker push "$IMAGE:latest"
+
+echo "==> done: $IMAGE:$TAG + $IMAGE:latest"
+echo "    pull:   docker pull $IMAGE:$TAG"
+echo "    verify: docker manifest inspect $IMAGE:$TAG    # 平台列表须含声明的架构"
+echo "    ⚠️  本脚本只构建 linux/amd64（见文件头说明）；若要发多架构，"
+echo "        需另行构建并推送 arm64 后用 buildx imagetools create 合成（铁律 0-K）。"
